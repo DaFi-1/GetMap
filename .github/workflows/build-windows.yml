@@ -78,10 +78,15 @@ jobs:
 
       - name: Clean old release assets
         shell: pwsh
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $assets = gh release view latest --json assets -q ".assets[].name" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $global:LASTEXITCODE = 0
+            $assets = @()
+          }
           foreach ($a in $assets) {
             if ($a -like "*.zip") {
               gh release delete-asset latest $a --yes
