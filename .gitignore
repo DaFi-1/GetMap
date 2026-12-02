@@ -1,0 +1,26 @@
+# Banco de dados local e arquivos gerados com dados coletados
+db/
+exports/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+numbers.html
+*.csv
+
+# Ambiente virtual Python
+venv/
+.venv/
+
+# Cache Python e artefatos de teste
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Sistema
+.DS_Store
