@@ -41,9 +41,11 @@ DDD_TO_UF = {
 
 
 def init_db(db_path=DEFAULT_DB_PATH):
-    """Initialize SQLite tables and default tags."""
+    """Initialize SQLite tables, directories, and default tags."""
     db_dir = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(db_dir, exist_ok=True)
+    if db_path == DEFAULT_DB_PATH:
+        os.makedirs(os.path.join(APP_DIR, "exports"), exist_ok=True)
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     cursor.execute("""
@@ -784,16 +786,20 @@ def should_block_media_url(url):
 
 async def main(playwright_factory=async_playwright):
     """Launch Playwright Chromium, expose RPC functions, and inject UI."""
+    if getattr(sys, "frozen", False):  # pragma: no cover
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
     init_db()
     css_text, html_text, js_text, chart_js_code = load_frontend_assets()
     inject_html_modal = build_inject_script(css_text, html_text, js_text)
     saved_init_settings = get_settings()
     block_media_state = [saved_init_settings.get("block_media", "0") == "1"]
+    downloads_dir = os.path.expanduser("~/Downloads")
+    os.makedirs(downloads_dir, exist_ok=True)
 
     async with playwright_factory() as p:
         browser = await p.chromium.launch(
             headless=False,
-            downloads_path=os.path.expanduser("~/Downloads"),
+            downloads_path=downloads_dir,
             args=[
                 "--start-maximized",
                 "--no-default-browser-check",
