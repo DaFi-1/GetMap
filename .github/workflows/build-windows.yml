@@ -1,0 +1,99 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r build_config/requirements.txt
+          playwright install chromium
+
+      - name: Run tests
+        run: pytest --cov=main --cov-report=term-missing test/
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and compile PyInstaller bootloader
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+          PLAYWRIGHT_BROWSERS_PATH: "0"
+        run: |
+          python -m pip install --upgrade pip wheel setuptools
+          pip install -r build_config/requirements.txt
+          playwright install chromium
+          pip install --no-cache-dir --no-binary=pyinstaller pyinstaller
+
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean --distpath dist --workpath dist/_pyinstaller build_config/GetMap.spec
+
+      - name: Prepare root folders alongside GetMap.exe
+        shell: pwsh
+        run: |
+          $appVer = (python -c "import main; print(main.__version__)").Trim()
+          if (-not (Test-Path "dist/GetMap/db")) {
+            New-Item -ItemType Directory -Path "dist/GetMap/db" -Force | Out-Null
+          }
+          if (-not (Test-Path "dist/GetMap/exports")) {
+            New-Item -ItemType Directory -Path "dist/GetMap/exports" -Force | Out-Null
+          }
+          Get-ChildItem -Path dist/GetMap -Recurse -Include *.pdb,*.ilk,*.exp -File | Remove-Item -Force -ErrorAction SilentlyContinue
+          echo "APP_VER=$appVer" >> $env:GITHUB_ENV
+
+      - name: Package release asset
+        shell: pwsh
+        run: |
+          $zipName = "dist/GetMap-v$env:APP_VER.zip"
+          Compress-Archive -Path dist/GetMap -DestinationPath $zipName -Force
+
+      - name: Clean old release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = gh release view latest --json assets -q ".assets[].name" 2>$null
+          foreach ($a in $assets) {
+            if ($a -like "*.zip") {
+              gh release delete-asset latest $a --yes
+            }
+          }
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          overwrite_files: true
+          files: dist/GetMap-v*.zip
+          body: |
+            <h2 align="center">GetMap v${{ env.APP_VER }} (Windows)</h2>
+            <p align="center">Build compilado automaticamente via GitHub Actions.</p>
